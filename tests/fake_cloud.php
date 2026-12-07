@@ -5,7 +5,8 @@
  * Steuerung ueber <verzeichnis>/cloud_ctl.json:
  *   modus        xml | json | json_v2   (welche Sprache der Roboter spricht)
  *   email, passwort   erwartete Zugangsdaten
- *   verifiziert  false = Anmeldung antwortet mit 1013, bis verifyDevice mit dem richtigen Code lief
+ *   verifiziert  false = Anmeldung (login2) antwortet mit HIGH_RISK und neuem Ticket, bis loginByRiskVerify mit dem richtigen Code lief
+ *   altes_verfahren  true = wie vor Ende 2026: Anmeldung antwortet mit 1013, Bestaetigung ueber EMAIL_VERIFY_DEVICE und verifyDevice
  *   offline      true = Roboter antwortet mit Fehler 4200
  *   unsupported  Liste von Befehlsnamen, die mit Fehler 500 antworten
  *   token_last   Gueltigkeit des Zugriffstokens in ms (Standard 604800000)
@@ -105,8 +106,10 @@ while (true) {
     $cfg = ctl($dir);
     $st = state($dir);
 
-    // ---------------------------------------------------------- Anmeldung und Verifizierung (GET /api/v1/private/...)
-    if (preg_match('#^/api/v1/private/([^/]+)/([^/]+)/([^/]+)/([^/]+)/([^/]+)/([^/]+)/([^/]+)/(.+)$#', $pfad, $p)) {
+    // ---------------------------------------------------------- Anmeldung und Verifizierung (GET /api/v1|v2/private/...)
+    if (preg_match('#^/api/(v[12])/private/([^/]+)/([^/]+)/([^/]+)/([^/]+)/([^/]+)/([^/]+)/([^/]+)/(.+)$#', $pfad, $p)) {
+        $version = $p[1];
+        array_splice($p, 1, 1);
         $endpunkt = $p[8];
         logZeile($dir, "GET $endpunkt");
         $meta = ['country' => $p[1], 'lang' => $p[2], 'deviceId' => $p[3], 'appCode' => $p[4], 'appVersion' => $p[5], 'channel' => $p[6], 'deviceType' => $p[7]];
@@ -114,8 +117,38 @@ while (true) {
         $sign = (string)($params['authSign'] ?? '');
         unset($params['authSign'], $params['authAppkey']);
         $erwartet = EcoAuth::signieren($params, $meta, EcoKonstanten::LOGIN_APPKEY, EcoKonstanten::LOGIN_SECRET);
+        $entschl = function (string $feld) use ($q, $priv): string {
+            $klar = '';
+            return @openssl_private_decrypt((string)base64_decode((string)($q[$feld] ?? '')), $klar, $priv, OPENSSL_PKCS1_PADDING) ? $klar : "\0";
+        };
+        $v2 = in_array($endpunkt, ['user/login2', 'user/loginByRiskVerify'], true);
         if (($q['authAppkey'] ?? '') !== EcoKonstanten::LOGIN_APPKEY || $sign !== $erwartet['authSign']) {
             antwort($c, 200, auth('1001', null, 'sign error'));
+        } elseif ($version !== ($v2 ? 'v2' : 'v1') || $meta['country'] !== strtolower($meta['country'])) {
+            antwort($c, 404, auth('9999', null, 'falsche Version oder Land gross'));
+        } elseif ($endpunkt === 'user/login2') {
+            // neues Verfahren: ohne Bestaetigung HIGH_RISK mit neuem Ticket (altes_verfahren: 1013 wie frueher)
+            if ($entschl('encryptAccount') !== $cfg['email'] || $entschl('encryptPwd') !== $cfg['passwort']) {
+                antwort($c, 200, auth('1005', null, 'bad password'));
+            } elseif (empty($cfg['verifiziert']) && !empty($cfg['altes_verfahren'])) {
+                antwort($c, 200, auth('1013', null, 'verify device'));
+            } elseif (empty($cfg['verifiziert'])) {
+                $cfg['ticket'] = 'ticket-' . substr(md5(uniqid('', true)), 0, 8);
+                setCtl($dir, $cfg);
+                antwort($c, 200, auth('0000', ['uid' => null, 'accessToken' => null, 'loginResult' => 'HIGH_RISK', 'riskTicket' => $cfg['ticket'], 'loginRiskScene' => 'NEW_DEVICE']));
+            } else {
+                antwort($c, 200, auth('0000', ['uid' => 'testuid', 'accessToken' => 'testat', 'loginResult' => 'SUCCESS', 'riskTicket' => null]));
+            }
+        } elseif ($endpunkt === 'user/loginByRiskVerify') {
+            if ($entschl('encryptEmail') !== $cfg['email'] || ($q['riskTicket'] ?? '') !== ($cfg['ticket'] ?? '-') || ($q['verifyId'] ?? '') !== ($cfg['verify_id'] ?? '-')) {
+                antwort($c, 200, auth('0003', null, 'Parameter error'));
+            } elseif (($q['verifyCode'] ?? '') !== '123456') {
+                antwort($c, 200, auth('1012', null, 'bad code'));
+            } else {
+                $cfg['verifiziert'] = true;
+                setCtl($dir, $cfg);
+                antwort($c, 200, auth('0000', ['uid' => 'testuid', 'accessToken' => 'testat', 'loginResult' => 'SUCCESS', 'riskTicket' => null]));
+            }
         } elseif ($endpunkt === 'user/login') {
             if (($q['account'] ?? '') !== $cfg['email'] || ($q['password'] ?? '') !== md5($cfg['passwort'])) {
                 antwort($c, 200, auth('1005', null, 'bad password'));
@@ -132,8 +165,13 @@ while (true) {
             $dec = @openssl_private_decrypt((string)base64_decode((string)($q[$feld] ?? '')), $klar, $priv, OPENSSL_PKCS1_PADDING);
             if (!$dec || $klar !== $cfg['email']) {
                 antwort($c, 200, auth('1002', null, 'bad encrypted account'));
+            } elseif ($endpunkt === 'user/sendEmailVerifyCode' && ($q['verifyType'] ?? '') === 'EMAIL_LOGIN_RISK_CHECK') {
+                $cfg['verify_id'] = 'vid-' . substr(md5(uniqid('', true)), 0, 6);
+                setCtl($dir, $cfg);
+                antwort($c, 200, auth('0000', ['verifyId' => $cfg['verify_id']]));
             } elseif ($endpunkt === 'user/sendEmailVerifyCode') {
-                antwort($c, 200, auth('0000'));
+                // seit Ende 2026 lehnt Ecovacs das alte Verfahren ab (nur altes_verfahren nimmt es noch an)
+                antwort($c, 200, !empty($cfg['altes_verfahren']) ? auth('0000') : auth('0003', null, 'Parameter error'));
             } elseif (($q['verifyCode'] ?? '') !== '123456') {
                 antwort($c, 200, auth('1012', null, 'bad code'));
             } else {

@@ -72,6 +72,12 @@ final class Paths
         return $this->data . '/token.json';
     }
 
+    /** Laufende Bestaetigung per E-Mail-Code (Ticket und Vorgangsnummer der Cloud, Datenordner, 0600); wird nach der Bestaetigung geloescht. */
+    public function bestaetigungFile(): string
+    {
+        return $this->data . '/bestaetigung.json';
+    }
+
     /** Vom Dienst gefundene Geraete des Kontos (Anzeige in der Weboberflaeche). */
     public function geraeteFile(): string
     {

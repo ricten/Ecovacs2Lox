@@ -119,7 +119,6 @@ $authText = '';
 $authSeit = 0;
 $authNext = 0;
 $authBackoff = 30;
-$authNetz = 0;
 $erneuernNext = 0;
 $ecoMqtt = null;
 $ecoMqttErr = '';
@@ -255,12 +254,13 @@ while ($running) {
         }
 
         // Anmeldung: gespeicherter Token, sonst neu anmelden. Bei Verifizierung wartet der Dienst auf den Code aus der Weboberflaeche:
-        // alle 5 s nach einem dort gespeicherten Token sehen, alle 2 Minuten neu anmelden.
+        // alle 5 s nach einem dort gespeicherten Token sehen, aber nicht von selbst neu anmelden (jede Anmeldung erzeugt bei Ecovacs
+        // einen neuen Vorgang, und zu viele Versuche sperren die Anmeldung zeitweise: "Limit erreicht").
         if ($auth !== null && in_array($authStatus, ['anmelden', 'verifizierung', 'fehler'], true) && $now >= $authNext) {
             $neu = $auth->tokenLaden($paths->tokenFile());
             $ausDatei = $neu !== null;
             $r = null;
-            if ($neu === null && ($authStatus !== 'verifizierung' || $now >= $authNetz)) {
+            if ($neu === null && $authStatus !== 'verifizierung') {
                 $r = $auth->anmelden();
                 $neu = $r['status'] === 'ok' ? $r['token'] : null;
             }
@@ -273,10 +273,9 @@ while ($running) {
                 $authSeit = $now;
                 if ($r['status'] === 'verifizierung') {
                     if ($authStatus !== 'verifizierung') {
-                        $log->warn('Ecovacs verlangt die Verifizierung dieser Installation per E-Mail-Code (Reiter „Konto“)', 'verify');
+                        $log->warn('Ecovacs verlangt die Bestätigung dieser Installation per E-Mail-Code (Reiter „Konto“); bis dahin meldet sich der Dienst nicht erneut an', 'verify');
                     }
                     $authStatus = 'verifizierung';
-                    $authNetz = $now + 120;
                     $authNext = $now + 5;
                 } elseif ($r['status'] === 'falsch') {
                     $authStatus = 'falsch';                  // erst nach geaenderten Zugangsdaten wieder versuchen (keine Sperre riskieren)
@@ -302,7 +301,6 @@ while ($running) {
                     $authText = $r['text'];
                     $authSeit = $now;
                     $authNext = $now + 5;
-                    $authNetz = $now + 120;
                 }
             }
         }

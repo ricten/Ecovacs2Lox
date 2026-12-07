@@ -5,7 +5,7 @@
 ^ Autor | Rico Tengler |
 ^ Logo | {{:plugins:ecovacs2lox:ecovacs2lox.png?64|Ecovacs2Lox}} |
 ^ Status | BETA |
-^ Version | 0.1.1 |
+^ Version | 0.1.2 |
 ^ Min. LB Version | 4.0.0.0 |
 ^ Release Download | https://github.com/ricten/Ecovacs2Lox/releases/latest/download/ecovacs2lox.zip |
 ^ Pre-Release Download | - |
@@ -69,7 +69,7 @@ Reiter: **Konto · Geräte · MQTT · Einbindung in Loxone · Test · Logdateien
 
 ^ Einstellung ^ Beschreibung ^
 | E-Mail | E-Mail-Adresse oder Ecovacs-ID des Kontos |
-| Passwort | Wird nie angezeigt; ein leeres Feld behält das gespeicherte Passwort. Es liegt in der Konfigurationsdatei des Plugins und geht nur als MD5-Hash an Ecovacs |
+| Passwort | Wird nie angezeigt; ein leeres Feld behält das gespeicherte Passwort. Es liegt in der Konfigurationsdatei des Plugins und geht nur verschlüsselt (mit dem öffentlichen Schlüssel der Ecovacs-Cloud, wie in der App) an Ecovacs |
 | Land | Bestimmt den Server der Cloud (Europa, Nordamerika, Asien); China wird nicht unterstützt |
 
 Ein **zweites Konto**, mit dem der Roboter geteilt ist, ist sicherer als das Hauptkonto.
@@ -139,7 +139,9 @@ Ab Werk gesperrt, im Reiter //Geräte// freizugeben. Virtueller Ausgang: Adresse
 
 ^ Symptom ^ Ursache / Lösung ^
 | Installation bricht ab: „Dieses Plugin braucht PHP 7.4 oder neuer …“ | Auf dem LoxBerry läuft ein älteres PHP oder curl/openssl fehlen. Debian-Upgrade siehe [[https://wiki.loxberry.de/installation_von_loxberry/upgrade_distribution/start|Anleitung im LoxBerry-Wiki]] |
-| „Verifizierung nötig“ | Ecovacs verlangt einmal einen E-Mail-Code (Reiter Konto): anfordern und eintragen; Spam-Ordner prüfen |
+| „Verifizierung nötig“ | Ecovacs verlangt einmal einen E-Mail-Code (Reiter Konto): anfordern und eintragen; Spam-Ordner prüfen. Ein Code aus der Ecovacs-App passt nicht |
+| Code-Anforderung: „Fehlercode 0003: Parameter error“ | Altes Anmeldeverfahren, das Ecovacs seit etwa 26.11.2026 ablehnt: auf Version 0.1.2 oder neuer aktualisieren und den Code erneut anfordern |
+| „Limit erreicht, später erneut versuchen“ | Zu viele Anmeldeversuche (bis 0.1.1 alle 2 Minuten bei ausstehender Bestätigung). Einige Zeit warten, dann den Code anfordern |
 | „Konto oder Passwort sind falsch“ | Eingaben prüfen, speichern, „Anmeldung erneut versuchen“. Der Dienst wiederholt das nicht von selbst (Sperre vermeiden) |
 | Roboter „nicht erreichbar“ | Kein Fehler: ausgeschaltet oder ohne WLAN (''online'' = 0) |
 | „Das Protokoll des Roboters wurde nicht erkannt“ | Im Reiter Geräte das Protokoll fest einstellen oder ein Issue anlegen (Modell nennen) |
@@ -152,5 +154,6 @@ Weitere Hinweise: [[https://github.com/ricten/Ecovacs2Lox/blob/main/docs/wiki/Fe
 ===== 8. Changelog =====
 
 ^ Version ^ Änderung ^
+| 0.1.2 | Anmeldung wie die aktuelle Ecovacs-App (''login2'', Bestätigung per E-Mail-Code mit dem neuen Verfahren), nachdem Ecovacs Ende November 2026 die bisherige Code-Anforderung abgeschaltet hat (Fehler 0003); bei ausstehender Bestätigung keine automatischen Anmeldeversuche mehr („Limit erreicht“); Wiederholung bei Verbindungsabbruch zum Anmeldeserver |
 | 0.1.1 | Fehler behoben: Speichern im Reiter „Geräte“ mit leerem Feld „Name im Topic“ setzte den Namen fest auf ''roboter'' und verschob damit die Topics. Ein leeres Feld bleibt leer, es gilt der Name aus der Ecovacs-App (wer ''roboter'' schon gespeichert hat: Feld leeren und speichern) |
 | 0.1.0 | Erste Version (Beta): Anmeldung bei der Ecovacs-Cloud mit E-Mail-Verifizierung, alle Roboter des Kontos, ältere Modelle (XML) am Deebot 605 geprüft (auch die Steuerbefehle), neuere Modelle (JSON) ungeprüft, Push und Abfrage, Befehle (ab Werk gesperrt, mit Quittung), Healthcheck, Autoupdate, Weboberfläche im LoxBerry Design System |

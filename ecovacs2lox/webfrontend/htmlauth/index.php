@@ -75,10 +75,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $auth = new EcoAuth(new EcoHttp(), $eco['konto']['land'], $eco['konto']['email'], $eco['konto']['passwort'], $eco['geraete_id']);
             if ($aktion === 'code_anfordern') {
-                $r = $auth->codeAnfordern();
-                $meldungen[] = ($r['ok'] ? '' : 'FEHLER: ') . $r['text'] . ($r['ok'] ? ' (an die Adresse des Ecovacs-Kontos; manchmal im Spam-Ordner).' : '.');
+                $r = $auth->codeAnfordern($paths->bestaetigungFile());
+                if ($r['token'] !== null) {                     // Ecovacs verlangt keinen Code mehr
+                    EcoAuth::tokenSpeichern($paths->tokenFile(), $r['token']);
+                    $meldungen[] = $r['text'] . '. Der Dienst übernimmt die Anmeldung in wenigen Sekunden.';
+                } else {
+                    $meldungen[] = ($r['ok'] ? '' : 'FEHLER: ') . $r['text'] . ($r['ok'] ? ' (an die Adresse des Ecovacs-Kontos; manchmal im Spam-Ordner).' : '.');
+                }
             } else {
-                $r = $auth->codePruefen((string)($_POST['code'] ?? ''));
+                $r = $auth->codePruefen((string)($_POST['code'] ?? ''), $paths->bestaetigungFile());
                 if ($r['status'] === 'ok') {
                     EcoAuth::tokenSpeichern($paths->tokenFile(), $r['token']);
                     $meldungen[] = 'Die Verifizierung hat geklappt. Der Dienst übernimmt die Anmeldung in wenigen Sekunden.';
@@ -139,7 +144,7 @@ LBWeb::lbheader('Ecovacs2Lox ' . AppVersion::CURRENT, '', '', true);
 <?php foreach (EcoConfig::LAENDER as $code => [$name]) { echo '<option value="' . h($code) . '"' . ($eco['konto']['land'] === $code ? ' selected' : '') . '>' . h($name) . '</option>'; } ?>
 </select></td></tr>
 </table></div>
-<p class="hinweis">Das Passwort wird nie angezeigt; ein leeres Feld behält das gespeicherte Passwort. Es liegt in der Konfigurationsdatei des Plugins (nur für den Systembenutzer lesbar) und geht nur als MD5-Hash an Ecovacs. China hat eine eigene Cloud und wird nicht unterstützt.</p>
+<p class="hinweis">Das Passwort wird nie angezeigt; ein leeres Feld behält das gespeicherte Passwort. Es liegt in der Konfigurationsdatei des Plugins (nur für den Systembenutzer lesbar) und geht nur verschlüsselt an Ecovacs (mit dem öffentlichen Schlüssel der Ecovacs-Cloud, wie in der App). China hat eine eigene Cloud und wird nicht unterstützt.</p>
 <p><button class="lb-btn lb-btn-primary" type="submit" name="aktion" value="speichern">Speichern</button></p>
 </div>
 </form>
@@ -157,7 +162,8 @@ LBWeb::lbheader('Ecovacs2Lox ' . AppVersion::CURRENT, '', '', true);
 
 <?php if ($anmStatus === 'verifizierung') { ?>
 <div class="lb-callout"><span class="lb-callout-title">Verifizierung dieser Installation</span>
-<p>Ecovacs kennt diese Installation noch nicht und verlangt einmal einen Code, den es per E-Mail an Ihr Konto schickt. Danach ist die Kennung dieser Installation bei Ecovacs bekannt und der Code wird nicht mehr gebraucht (solange Sie das Plugin nicht komplett löschen oder das Konto ändern).</p>
+<p>Ecovacs kennt diese Installation noch nicht und verlangt einmal einen Code, den es per E-Mail an Ihr Konto schickt. Danach ist die Kennung dieser Installation bei Ecovacs bekannt und der Code wird nicht mehr gebraucht (solange Sie das Plugin nicht komplett löschen oder das Konto ändern).
+Ein Code aus der Ecovacs-App passt nicht, er gilt nur für das Handy. Bis zur Bestätigung meldet sich der Dienst nicht von selbst erneut an, denn zu viele Versuche sperren die Anmeldung bei Ecovacs zeitweise („Limit erreicht“).</p>
 <form method="post" action="<?= $basis ?>konto" style="display:inline"><input type="hidden" name="token" value="<?= h($token) ?>">
 <button class="lb-btn" type="submit" name="aktion" value="code_anfordern">1. Code per E-Mail anfordern</button></form>
 <form method="post" action="<?= $basis ?>konto" style="display:inline"><input type="hidden" name="token" value="<?= h($token) ?>">

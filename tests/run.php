@@ -358,17 +358,25 @@ if ($ext) {
     $svc = $starte($dA);
     $logA = fn() => (string)@file_get_contents("$dA/ecovacs.log");
     check('A: Letzter Wille fuer status/ok beim Broker angemeldet', waitFor(fn() => str_contains($mlog(), "CONNECT\tecovacs_ecovacs2lox\tecovacs/status/ok"), 12), true);
-    check('A: Ecovacs verlangt Verifizierung (Anmeldung 1013)', waitFor(fn() => ($statusVon($dA)['anmeldung']['status'] ?? '') === 'verifizierung', 12), true);
+    check('A: Ecovacs verlangt Bestaetigung (login2 antwortet HIGH_RISK)', waitFor(fn() => ($statusVon($dA)['anmeldung']['status'] ?? '') === 'verifizierung', 12), true);
     check('A: status/ok ist 0, solange nicht angemeldet', waitFor(fn() => $has('ecovacs/status/ok', '0'), 12), true);
-    check('A: Anmeldung mit gueltiger Signatur (Fake-Cloud prueft sie), kein Passwort im Klartext in der Anfrage', [str_contains($clog(), 'GET user/login'), str_contains($clog(), PW)], [true, false]);
-    // die Weboberflaeche loest die Verifizierung aus (hier mit denselben Klassen)
+    check('A: Anmeldung ueber v2 login2 mit gueltiger Signatur und verschluesseltem Konto und Passwort (Fake-Cloud prueft beides), kein Passwort im Klartext',
+        [str_contains($clog(), 'GET user/login2'), str_contains($clog(), "GET user/login\n"), str_contains($clog(), PW)], [true, false, false]);
+    sleep(6);
+    check('A: bei verlangter Bestaetigung keine weitere Anmeldung von selbst (sonst "Limit erreicht" bei Ecovacs)', substr_count($clog(), 'GET user/login2'), 1);
+    // die Weboberflaeche loest die Bestaetigung aus (hier mit denselben Klassen)
+    $zdat = "$dA/data/bestaetigung.json";
     $ui = new EcoAuth(new EcoHttp(), 'de', EMAIL, PW, GID);
-    $rc = $ui->codeAnfordern();
-    check('Verifizierung: Code anfordern (E-Mail wird mit dem Schluessel der Cloud verschluesselt)', [$rc['ok'], str_contains($clog(), 'GET user/sendEmailVerifyCode')], [true, true]);
-    check('Verifizierung: falscher Code', $ui->codePruefen('000000')['status'], 'code');
-    check('Verifizierung: Unsinn als Code wird gar nicht gesendet', $ui->codePruefen('12 3')['status'], 'code');
-    $rv = $ui->codePruefen('123456');
-    check('Verifizierung: richtiger Code liefert Token', [$rv['status'], $rv['token']['uid'] ?? null, $rv['token']['resource'] ?? null], ['ok', 'testuid', 'abcdef01']);
+    $rc = $ui->codeAnfordern($zdat);
+    $z = Util::jsonLoad($zdat);
+    check('Bestaetigung: Code anfordern (eigene Anmeldung, dann EMAIL_LOGIN_RISK_CHECK; Ticket und Vorgangsnummer gemerkt)',
+        [$rc['ok'], $rc['token'], substr_count($clog(), 'GET user/login2'), str_contains($clog(), 'GET user/sendEmailVerifyCode'), str_starts_with((string)($z['ticket'] ?? ''), 'ticket-'), str_starts_with((string)($z['verify_id'] ?? ''), 'vid-')],
+        [true, null, 2, true, true, true]);
+    check('Bestaetigung: falscher Code', $ui->codePruefen('000000', $zdat)['status'], 'code');
+    check('Bestaetigung: Unsinn als Code wird gar nicht gesendet', $ui->codePruefen('12 3', $zdat)['status'], 'code');
+    $rv = $ui->codePruefen('123456', $zdat);
+    check('Bestaetigung: richtiger Code (v2 loginByRiskVerify) liefert Token, Vorgangsdatei geloescht', [$rv['status'], $rv['token']['uid'] ?? null, $rv['token']['resource'] ?? null,
+        str_contains($clog(), 'GET user/loginByRiskVerify'), is_file($zdat)], ['ok', 'testuid', 'abcdef01', true, false]);
     EcoAuth::tokenSpeichern("$dA/data/token.json", $rv['token']);
     check('A: Dienst uebernimmt den gespeicherten Token (angemeldet)', waitFor(fn() => ($statusVon($dA)['anmeldung']['status'] ?? '') === 'ok', 15), true);
     check('A: Geraeteliste: ein Roboter, Datei fuer die Oberflaeche', waitFor(fn() => (Util::jsonLoad("$dA/data/geraete.json")['geraete'][0]['did'] ?? '') === 'testdid01', 8), true);
@@ -476,6 +484,30 @@ if ($ext) {
     check('A: nach Neustart: gespeicherter Token, Roboter und Protokoll aus dem Zwischenspeicher', waitFor(fn() => str_contains($logA(), 'Anmeldung bei Ecovacs erfolgreich (gespeicherter Token)') && $has('ecovacs/sauger/protokoll', 'xml'), 15), true);
     check('A: nach Neustart keine neue Anmeldung bei Ecovacs', substr_count($clog(), 'GET user/login'), $logins);
     $stopWait($svc);
+
+    // ---------------------------------------------------------------- Bestaetigung ohne Dienst: Sonderfaelle
+    $zd = "$dA/data/bestaetigung_test.json";
+    $ui = new EcoAuth(new EcoHttp(), 'de', EMAIL, PW, GID);
+    $resetCloud();
+    $rc = $ui->codeAnfordern($zd);
+    check('Bestaetigung: verlangt Ecovacs keinen Code mehr, kommt der Token gleich zurueck (keine Mail)', [$rc['ok'], $rc['token']['uid'] ?? null, str_contains($clog(), 'sendEmailVerifyCode'), is_file($zd)], [true, 'testuid', false, false]);
+    $resetCloud(['verifiziert' => false]);
+    $ui->codeAnfordern($zd);
+    $ui->codeAnfordern($zd);                    // zweite Anforderung: neues Ticket, die gemerkten Daten passen dazu
+    check('Bestaetigung: nach erneuter Anforderung gilt der neueste Vorgang', $ui->codePruefen('123456', $zd)['status'], 'ok');
+    $resetCloud(['verifiziert' => false]);
+    $ui->codeAnfordern($zd);
+    $ui->anmelden();                            // eine andere Anmeldung dazwischen macht das gemerkte Ticket ungueltig (Fake-Cloud)
+    $rf = $ui->codePruefen('123456', $zd);
+    check('Bestaetigung: veraltetes Ticket ergibt Fehler mit Hinweis auf neuen Code', [$rf['status'], str_contains($rf['text'], 'neuen Code')], ['fehler', true]);
+    @unlink($zd);
+    // bisheriges Verfahren (Anmeldung 1013 ohne Ticket): Code ueber EMAIL_VERIFY_DEVICE und verifyDevice
+    $resetCloud(['verifiziert' => false, 'altes_verfahren' => true]);
+    $ra = $ui->anmelden();
+    $rc = $ui->codeAnfordern($zd);
+    $rv = $ui->codePruefen('123456', $zd);
+    check('Bestaetigung bisheriges Verfahren (1013): Code anfordern und bestaetigen ueber verifyDevice', [$ra['status'], $ra['ticket'], $rc['ok'], is_file($zd), $rv['status'], str_contains($clog(), 'GET user/verifyDevice')],
+        ['verifizierung', '', true, false, 'ok', true]);
 
     // ---------------------------------------------------------------- B: falsches Passwort
     $resetCloud();

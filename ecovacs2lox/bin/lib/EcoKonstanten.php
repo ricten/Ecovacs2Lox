@@ -8,8 +8,7 @@ final class EcoKonstanten
 {
     public const REALM = 'ecouser.net';
     public const USER_AGENT = 'Dalvik/2.1.0 (Linux; U; Android 5.1.1; A5010 Build/LMY48Z)';
-    public const APP_VERSION = '2.2.3';             // Anmeldung
-    public const APP_VERSION_VERIFY = '3.14.0';     // Geraeteverifizierung
+    public const APP_VERSION = '3.16.1';            // Anmeldung (login2) und Bestaetigung per E-Mail-Code, wie die App seit Ende 2026
     public const APP_CODE = 'global_e';
     public const CHANNEL = 'google_play';
 

@@ -5,7 +5,10 @@ Zuerst im Plugin den Reiter **Test** → *Selbstprüfung* und die **Logdatei** a
 | Symptom | Ursache / Lösung |
 |---|---|
 | Installation bricht ab: „Dieses Plugin braucht PHP 7.4 oder neuer …“ | Auf dem LoxBerry läuft ein älteres PHP (unter 7.4) oder curl/openssl fehlen. Debian-Upgrade siehe [Anleitung im LoxBerry-Wiki](https://wiki.loxberry.de/installation_von_loxberry/upgrade_distribution/start) |
-| „Verifizierung nötig“ | Ecovacs verlangt einmal einen E-Mail-Code (Reiter Konto): Code anfordern, Code eintragen. Kommt keine E-Mail, Spam-Ordner prüfen und die Adresse des Kontos kontrollieren |
+| „Verifizierung nötig“ | Ecovacs verlangt einmal einen E-Mail-Code (Reiter Konto): Code anfordern, Code eintragen. Kommt keine E-Mail, Spam-Ordner prüfen und die Adresse des Kontos kontrollieren. Ein Code aus der Ecovacs-App passt nicht |
+| Code-Anforderung: „Fehlercode 0003: Parameter error“ | Das alte Anmeldeverfahren, das Ecovacs seit etwa 26.11.2026 ablehnt. Ab Version 0.1.2 meldet sich das Plugin wie die aktuelle App an: Update installieren, dann den Code erneut anfordern |
+| „Limit erreicht, später erneut versuchen“ (in der App oder als Meldung) | Zu viele Anmeldeversuche. Bis 0.1.1 meldete sich der Dienst bei ausstehender Bestätigung alle 2 Minuten neu an; ab 0.1.2 nicht mehr. Einige Zeit warten, dann den Code anfordern |
+| „Bestätigung: … (am besten einen neuen Code anfordern)“ | Der Vorgang bei Ecovacs ist abgelaufen oder wurde durch eine neuere Anmeldung ersetzt: einen neuen Code anfordern und diesen eintragen |
 | „Der Code ist ungültig oder abgelaufen“ | Neuen Code anfordern und den **neuesten** eintragen (jede Anforderung macht den alten ungültig) |
 | „Konto oder Passwort sind falsch“ | Eingaben prüfen, speichern, dann „Anmeldung erneut versuchen“. Der Dienst wiederholt das nicht von selbst, damit Ecovacs das Konto nicht sperrt. Das Land muss zum Konto passen |
 | „Anmeldung: Zeitüberschreitung / Name … lässt sich nicht auflösen“ | Der LoxBerry hat keinen Internetzugang oder DNS-Problem; der Dienst versucht es mit wachsendem Abstand weiter |

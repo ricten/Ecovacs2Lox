@@ -22,11 +22,11 @@ ich habe ein LoxBerry-Plugin für **Ecovacs-Deebot-Saugroboter** geschrieben, al
 - Push-Meldungen der Roboter plus Abfragen per HTTPS; nur Änderungen werden veröffentlicht
 - Status als Klartext, Lebenszeichen (`ecovacs/status/ok|zaehler|ts`), Healthcheck, Autoupdate
 - Läuft mit PHP 7.4 bis 8.4 (LoxBerry 4.0 oder neuer), Weboberfläche im LoxBerry Design System
-- 270 automatische Tests gegen eine nachgebaute Cloud
+- 275 automatische Tests gegen eine nachgebaute Cloud
 
 **Nicht enthalten:** Karten, Räume und Zonen, Zeitpläne, Luftreiniger, Modelle mit XMPP.
 
-**Hinweis zur Sicherheit:** Am besten ein **zweites Ecovacs-Konto** verwenden, mit dem der Roboter geteilt ist. Das Passwort liegt nur in der Konfiguration des Plugins (Rechte 0600) und geht nur als MD5-Hash an Ecovacs. Der MQTT-Server der Ecovacs-Cloud nutzt ein Zertifikat einer eigenen Ecovacs-Zertifizierungsstelle, das sich nicht prüfen lässt; Anmeldung und Befehle gehen per HTTPS mit geprüftem Zertifikat.
+**Hinweis zur Sicherheit:** Am besten ein **zweites Ecovacs-Konto** verwenden, mit dem der Roboter geteilt ist. Das Passwort liegt nur in der Konfiguration des Plugins (Rechte 0600) und geht nur verschlüsselt (mit dem öffentlichen Schlüssel der Ecovacs-Cloud, wie in der App) an Ecovacs. Der MQTT-Server der Ecovacs-Cloud nutzt ein Zertifikat einer eigenen Ecovacs-Zertifizierungsstelle, das sich nicht prüfen lässt; Anmeldung und Befehle gehen per HTTPS mit geprüftem Zertifikat.
 
 **Download und Quellcode:** https://github.com/ricten/Ecovacs2Lox (MIT-Lizenz), Release: https://github.com/ricten/Ecovacs2Lox/releases/latest
 

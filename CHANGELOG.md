@@ -2,6 +2,17 @@
 
 Alle Änderungen an diesem Plugin. Schema: MAJOR.MINOR.PATCH.
 
+## [0.1.2] - 2026-12-07
+
+### Behoben
+- **Anmeldung nach der Umstellung bei Ecovacs (seit etwa 26.11.2026):** Die bisherige Anmeldung endete bei neuen Installationen in „Verifizierung nötig“, und die Code-Anforderung beantwortete Ecovacs mit `0003 Parameter error`, sodass nie eine E-Mail ankam (betrifft alle Nutzer, auch Home Assistant). Das Plugin meldet sich jetzt wie die aktuelle Ecovacs-App an: `user/login2` (Version 2 der Schnittstelle) mit Konto und Passwort, beide mit dem öffentlichen Schlüssel der Ecovacs-Cloud verschlüsselt. Verlangt Ecovacs eine Bestätigung („HIGH_RISK“), fordert „Code per E-Mail anfordern“ den Code mit dem neuen Verfahren an (`EMAIL_LOGIN_RISK_CHECK`), „Code bestätigen“ schließt die Anmeldung über `user/loginByRiskVerify` ab. Antwortet Ecovacs noch nach dem alten Verfahren (1013), gilt der bisherige Weg. Vorlage für den Ablauf: Pull Request #1920 von deebot-client (nur das Protokoll, kein Code übernommen). Am echten Konto noch nicht geprüft.
+- **Keine Anmeldeversuche mehr, solange die Bestätigung aussteht:** Der Dienst meldete sich in diesem Zustand alle 2 Minuten neu an; Ecovacs sperrte die Anmeldung dann zeitweise („Limit erreicht, später erneut versuchen“). Jetzt wartet er nur noch auf den Code aus der Weboberfläche (oder einen Neustart bzw. geänderte Zugangsdaten).
+- **Zeitüberschreitungen beim Anmeldeserver:** Kommt eine Verbindung gar nicht zustande (Anmeldeserver liefen zeitweise bei jeder zweiten Verbindung in eine Zeitüberschreitung), wiederholt das Plugin die Anfrage bis zu zweimal. Anfragen, die den Server erreicht haben, werden nicht wiederholt.
+
+### Geändert
+- Das Passwort geht nicht mehr als MD5-Hash, sondern verschlüsselt mit dem öffentlichen Schlüssel der Ecovacs-Cloud an Ecovacs (wie in der App). Gespeichert bleibt es wie bisher nur in der Konfigurationsdatei des Plugins (0600).
+- **Bestehende Installationen:** Die nächste Anmeldung (spätestens bei der Erneuerung des Tokens, etwa wöchentlich) läuft über das neue Verfahren. Kann sein, dass Ecovacs dabei einmal einen Code per E-Mail verlangt; dann zeigt der Reiter „Konto“ „Verifizierung nötig“.
+
 ## [0.1.1] - 2026-11-13
 
 ### Behoben

@@ -3,7 +3,8 @@
  * HTTPS zur Ecovacs-Cloud (curl): synchron fuer Anmeldung und Verifizierung, asynchron (curl_multi) fuer die Befehle an die Roboter,
  * damit der Dienst waehrend langer Antwortzeiten (bis 20 s bei nicht unterstuetzten Befehlen) weiter MQTT bedient.
  *
- * Die Cloud antwortet gelegentlich mit HTTP 502 (Bad Gateway): dann wird bis zu dreimal wiederholt.
+ * Die Cloud antwortet gelegentlich mit HTTP 502 (Bad Gateway): dann wird bis zu dreimal wiederholt. Synchrone Anfragen
+ * werden ebenso wiederholt, wenn gar keine Verbindung zustande kam (Anmeldeserver laufen zeitweise jede zweite Verbindung in eine Zeitüberschreitung).
  * In Adressen und Fehlermeldungen stehen nie Zugangsdaten (die Anmeldung uebertraegt Konto und Passwort-Hash in der Adresse):
  * Meldungen nennen nur den Fehlertext von curl ohne Adresse.
  *
@@ -93,9 +94,12 @@ final class EcoHttp
         for ($i = 0; $i < self::RETRIES; $i++) {
             $ch = $this->handle($url, $json, $timeout);
             $raw = curl_exec($ch);
-            $r = self::ergebnis($ch, is_string($raw) ? $raw : null, curl_errno($ch), curl_error($ch));
+            $no = curl_errno($ch);
+            $nieVerbunden = ($no === 7 || $no === 28) && (float)curl_getinfo($ch, CURLINFO_CONNECT_TIME) <= 0.0;
+            $r = self::ergebnis($ch, is_string($raw) ? $raw : null, $no, curl_error($ch));
             curl_close($ch);
-            if ($r['status'] !== 502) {
+            // 502 oder keine Verbindung zustande gekommen (die Anfrage hat den Server nie erreicht, Wiederholen ist also harmlos)
+            if ($r['status'] !== 502 && !$nieVerbunden) {
                 break;
             }
             usleep(getenv('ECO_DEV_DIR') ? 50000 : 1000000);

@@ -1,12 +1,17 @@
 <?php
 /**
- * Anmeldung bei der Ecovacs-Cloud, Geraeteverifizierung und Geraeteliste (inoffizielle Schnittstelle der Ecovacs-App).
+ * Anmeldung bei der Ecovacs-Cloud, Bestaetigung per E-Mail-Code und Geraeteliste (inoffizielle Schnittstelle der Ecovacs-App).
  *
- * Ablauf: (1) user/login (Konto + MD5 des Passworts, mit App-Schluessel signiert) -> uid, accessToken;
+ * Ablauf wie die App seit Ende 2026 (die bisherige Anmeldung user/login mit Geraeteverifizierung beantwortet Ecovacs seit
+ * etwa 26.11.2026 nur noch mit 1013, die Code-Anforderung dazu mit 0003 "Parameter error"):
+ * (1) v2 user/login2 mit Konto und Passwort, beide mit dem oeffentlichen Schluessel der Cloud verschluesselt (RSA)
+ *     -> loginResult SUCCESS mit uid und accessToken, oder HIGH_RISK mit riskTicket (unbekannte Installation);
+ * (1a) bei HIGH_RISK: user/sendEmailVerifyCode (verifyType EMAIL_LOGIN_RISK_CHECK) -> verifyId, Code kommt per E-Mail;
+ *      v2 user/loginByRiskVerify mit riskTicket, verifyId und Code -> uid und accessToken;
  * (2) getAuthCode -> authCode; (3) loginByItToken -> Zugriffstoken (gilt meist 7 Tage); (4) Geraeteliste.
- * Unbekannte Installationen (neue Geraetekennung) muessen einmal per E-Mail-Code verifiziert werden (Antwortcode 1013).
+ * Antwortet die Anmeldung noch mit 1013 (ohne riskTicket), gilt das bisherige Verfahren (EMAIL_VERIFY_DEVICE, verifyDevice).
  *
- * Passwort, Token und Codes erscheinen nie in Meldungen oder im Log (der Aufrufer meldet nur die Texte aus 'text').
+ * Passwort, Token, Tickets und Codes erscheinen nie in Meldungen oder im Log (der Aufrufer meldet nur die Texte aus 'text').
  */
 final class EcoAuth
 {
@@ -15,6 +20,7 @@ final class EcoAuth
     private string $email;
     private string $passwort;
     private string $geraeteId;
+    private ?string $schluessel = null;      // oeffentlicher Schluessel der Cloud (PEM), je Objekt nur einmal abgerufen
 
     public function __construct(EcoHttp $http, string $land, string $email, string $passwort, string $geraeteId)
     {
@@ -37,12 +43,11 @@ final class EcoAuth
         return md5($this->email . '|' . $this->land . '|' . $this->geraeteId);
     }
 
-    /** Meta-Angaben, die in die Signatur und in den Pfad der Anmeldung eingehen. */
-    private function meta(bool $verify): array
+    /** Meta-Angaben, die in die Signatur und in den Pfad der Anmeldung eingehen (Land klein, wie die App). */
+    private function meta(): array
     {
-        return ['country' => $verify ? $this->land : strtoupper($this->land), 'lang' => 'EN', 'deviceId' => $this->geraeteId,
-            'appCode' => EcoKonstanten::APP_CODE, 'appVersion' => $verify ? EcoKonstanten::APP_VERSION_VERIFY : EcoKonstanten::APP_VERSION,
-            'channel' => EcoKonstanten::CHANNEL, 'deviceType' => '1'];
+        return ['country' => $this->land, 'lang' => 'EN', 'deviceId' => $this->geraeteId, 'appCode' => EcoKonstanten::APP_CODE,
+            'appVersion' => EcoKonstanten::APP_VERSION, 'channel' => EcoKonstanten::CHANNEL, 'deviceType' => '1'];
     }
 
     /** Signatur: MD5 ueber Schluessel + alle Parameter (nach Namen sortiert, "name=wert") + Geheimnis; ergaenzt authAppkey und authSign. */
@@ -85,35 +90,83 @@ final class EcoAuth
         return $o === '' || $o === '?' ? '(Text der Cloud nicht lesbar)' : substr($o, 0, 120);
     }
 
-    private function pfadApi(bool $verify, string $endpunkt): string
+    /** Signierter Aufruf der Anmelde-Schnittstelle (GET, Parameter in der Adresse). $version: v1 oder v2. @return array{ok:bool,code:string,data:mixed,text:string} */
+    private function aufruf(string $version, string $endpunkt, array $params): array
     {
-        $m = $this->meta($verify);
-        return EcoHttp::url('api', $this->land, 'v1/private/' . $m['country'] . '/' . $m['lang'] . '/' . $m['deviceId'] . '/' . $m['appCode'] . '/'
+        $m = $this->meta();
+        $now = microtime(true);
+        $p = array_merge($params, ['requestId' => md5((string)$now), 'authTimespan' => (int)($now * 1000), 'authTimeZone' => 'GMT-8']);
+        $p = self::signieren($p, $m, EcoKonstanten::LOGIN_APPKEY, EcoKonstanten::LOGIN_SECRET);
+        $url = EcoHttp::url('api', $this->land, $version . '/private/' . $m['country'] . '/' . $m['lang'] . '/' . $m['deviceId'] . '/' . $m['appCode'] . '/'
             . $m['appVersion'] . '/' . $m['channel'] . '/' . $m['deviceType'] . '/' . $endpunkt);
+        return $this->antwortAuth($this->http->sync($url . '?' . self::query($p)));
+    }
+
+    /** Text mit dem oeffentlichen Schluessel der Cloud verschluesseln (RSA, PKCS#1 v1.5, Base64). @return string|null */
+    private function verschluesseln(string $wert, string &$fehler): ?string
+    {
+        if ($this->schluessel === null) {
+            $a = $this->aufruf('v1', 'common/getConfig', ['keys' => 'PUBLIC.KEY.CONFIG']);
+            if (!$a['ok'] || !is_array($a['data'])) {
+                $fehler = 'Öffentlicher Schlüssel nicht abrufbar: ' . $a['text'];
+                return null;
+            }
+            $key = '';
+            foreach ($a['data'] as $e) {
+                if (is_array($e) && ($e['key'] ?? '') === 'PUBLIC.KEY.CONFIG') {
+                    $j = json_decode((string)($e['value'] ?? ''), true);
+                    $key = is_array($j) ? (string)($j['publicKey'] ?? '') : '';
+                }
+            }
+            if ($key === '') {
+                $fehler = 'Öffentlicher Schlüssel fehlt in der Antwort der Cloud';
+                return null;
+            }
+            $this->schluessel = "-----BEGIN PUBLIC KEY-----\n" . chunk_split($key, 64, "\n") . "-----END PUBLIC KEY-----\n";
+        }
+        $enc = '';
+        if (!@openssl_public_encrypt($wert, $enc, $this->schluessel, OPENSSL_PKCS1_PADDING)) {
+            $fehler = 'Verschlüsselung für die Anmeldung fehlgeschlagen (PHP-Erweiterung openssl? Passwort zu lang?)';
+            return null;
+        }
+        return base64_encode($enc);
     }
 
     /**
-     * Voll anmelden (Schritte 1 bis 3).
-     * @return array{status:string,text:string,token:?array}  status: ok | verifizierung | falsch | fehler
+     * Anmelden (user/login2, dann Schritte 2 und 3).
+     * @return array{status:string,text:string,token:?array,ticket:string}  status: ok | verifizierung | falsch | fehler;
+     *         ticket = riskTicket, wenn Ecovacs die Bestaetigung per E-Mail-Code verlangt (sonst leer)
      */
     public function anmelden(): array
     {
-        $p = ['account' => $this->email, 'password' => md5($this->passwort), 'authTimeZone' => 'GMT-8', 'authTimespan' => (int)(microtime(true) * 1000),
-            'requestId' => md5(uniqid('', true))];
-        $p = self::signieren($p, $this->meta(false), EcoKonstanten::LOGIN_APPKEY, EcoKonstanten::LOGIN_SECRET);
-        $a = $this->antwortAuth($this->http->sync($this->pfadApi(false, 'user/login') . '?' . self::query($p)));
+        $fehler = '';
+        $acc = $this->verschluesseln($this->email, $fehler);
+        $pwd = $acc === null ? null : $this->verschluesseln($this->passwort, $fehler);
+        if ($acc === null || $pwd === null) {
+            return ['status' => 'fehler', 'text' => 'Anmeldung: ' . $fehler, 'token' => null, 'ticket' => ''];
+        }
+        $a = $this->aufruf('v2', 'user/login2', ['encryptAccount' => $acc, 'encryptPwd' => $pwd]);
         if (!$a['ok']) {
             return $this->fehlerStatus($a, 'Anmeldung');
         }
-        $uid = (string)($a['data']['uid'] ?? '');
-        $at = (string)($a['data']['accessToken'] ?? '');
-        if ($uid === '' || $at === '') {
-            return ['status' => 'fehler', 'text' => 'Anmeldung: Antwort ohne Benutzerkennung', 'token' => null];
+        $d = is_array($a['data']) ? $a['data'] : [];
+        $ergebnis = (string)($d['loginResult'] ?? '');
+        $ticket = (string)($d['riskTicket'] ?? '');
+        if ($ergebnis === 'HIGH_RISK' && $ticket !== '') {
+            return ['status' => 'verifizierung', 'text' => 'Ecovacs verlangt eine Bestätigung dieser Installation per E-Mail-Code', 'token' => null, 'ticket' => $ticket];
         }
-        return $this->weiter($uid, $at);
+        if ($ergebnis !== 'SUCCESS') {
+            return ['status' => 'fehler', 'text' => 'Anmeldung von Ecovacs abgelehnt (' . ($ergebnis !== '' ? self::sichtbar($ergebnis) : 'ohne Angabe') . ')', 'token' => null, 'ticket' => ''];
+        }
+        $uid = (string)($d['uid'] ?? '');
+        $at = (string)($d['accessToken'] ?? '');
+        if ($uid === '' || $at === '') {
+            return ['status' => 'fehler', 'text' => 'Anmeldung: Antwort ohne Benutzerkennung', 'token' => null, 'ticket' => ''];
+        }
+        return $this->weiter($uid, $at) + ['ticket' => ''];
     }
 
-    /** Schritte 2 und 3 mit dem Anmelde-Token aus Schritt 1 oder aus der Verifizierung. */
+    /** Schritte 2 und 3 mit dem Anmelde-Token aus Schritt 1 oder aus der Bestaetigung. */
     private function weiter(string $uid, string $accessToken): array
     {
         $p = ['uid' => $uid, 'accessToken' => $accessToken, 'bizType' => '', 'deviceId' => $this->geraeteId,
@@ -130,11 +183,11 @@ final class EcoAuth
         $b = $r['body'];
         if ($b === null || (($b['result'] ?? '') !== 'ok' && ($b['ret'] ?? '') !== 'ok') || (string)($b['token'] ?? '') === '') {
             $t = $b === null ? $r['error'] : 'Fehler ' . (string)($b['errno'] ?? $b['error'] ?? '?') . ' (' . self::sichtbar((string)($b['error'] ?? '')) . ')';
-            return ['status' => 'fehler', 'text' => 'Zugriffstoken: ' . $t, 'token' => null];
+            return ['status' => 'fehler', 'text' => 'Zugriffstoken: ' . $t, 'token' => null, 'ticket' => ''];
         }
         $gueltig = (int)($b['last'] ?? 0);
         $gueltig = $gueltig > 0 ? $gueltig : 604800000;        // Standard: 7 Tage (Millisekunden)
-        return ['status' => 'ok', 'text' => '', 'token' => [
+        return ['status' => 'ok', 'text' => '', 'ticket' => '', 'token' => [
             'uid' => (string)($b['userId'] ?? $uid), 'token' => (string)$b['token'], 'resource' => $this->resource(),
             'gueltig_bis' => time() + (int)floor($gueltig / 1000 * 0.99), 'kennzeichen' => $this->kennzeichen(),
         ]];
@@ -145,90 +198,89 @@ final class EcoAuth
         switch ($a['code']) {
             case '1005':
             case '1010':
-                return ['status' => 'falsch', 'text' => 'Konto oder Passwort sind falsch', 'token' => null];
+                return ['status' => 'falsch', 'text' => 'Konto oder Passwort sind falsch', 'token' => null, 'ticket' => ''];
             case '1013':
-                return ['status' => 'verifizierung', 'text' => 'Ecovacs verlangt eine Verifizierung dieser Installation per E-Mail-Code', 'token' => null];
+                return ['status' => 'verifizierung', 'text' => 'Ecovacs verlangt eine Bestätigung dieser Installation per E-Mail-Code', 'token' => null, 'ticket' => ''];
         }
-        return ['status' => 'fehler', 'text' => $schritt . ': ' . $a['text'], 'token' => null];
-    }
-
-    /** Aufruf der Verifizierungs-Schnittstelle (eigene App-Version, Land klein). @return array{ok:bool,code:string,data:mixed,text:string} */
-    private function verifyAufruf(string $endpunkt, array $params): array
-    {
-        $now = microtime(true);
-        $p = array_merge($params, ['requestId' => md5((string)$now), 'authTimespan' => (int)($now * 1000), 'authTimeZone' => 'GMT-8']);
-        $p = self::signieren($p, $this->meta(true), EcoKonstanten::LOGIN_APPKEY, EcoKonstanten::LOGIN_SECRET);
-        return $this->antwortAuth($this->http->sync($this->pfadApi(true, $endpunkt) . '?' . self::query($p)));
-    }
-
-    /** E-Mail-Adresse mit dem oeffentlichen Schluessel der Cloud verschluesseln (RSA, PKCS#1 v1.5, Base64). @return string|null */
-    private function verschluesselteMail(string &$fehler): ?string
-    {
-        $a = $this->verifyAufruf('common/getConfig', ['keys' => 'PUBLIC.KEY.CONFIG']);
-        if (!$a['ok'] || !is_array($a['data'])) {
-            $fehler = 'Öffentlicher Schlüssel nicht abrufbar: ' . $a['text'];
-            return null;
-        }
-        $key = null;
-        foreach ($a['data'] as $e) {
-            if (is_array($e) && ($e['key'] ?? '') === 'PUBLIC.KEY.CONFIG') {
-                $j = json_decode((string)($e['value'] ?? ''), true);
-                $key = is_array($j) ? (string)($j['publicKey'] ?? '') : '';
-            }
-        }
-        if ($key === null || $key === '') {
-            $fehler = 'Öffentlicher Schlüssel fehlt in der Antwort der Cloud';
-            return null;
-        }
-        $pem = "-----BEGIN PUBLIC KEY-----\n" . chunk_split($key, 64, "\n") . "-----END PUBLIC KEY-----\n";
-        $enc = '';
-        if (!@openssl_public_encrypt($this->email, $enc, $pem, OPENSSL_PKCS1_PADDING)) {
-            $fehler = 'E-Mail-Adresse konnte nicht verschlüsselt werden (PHP-Erweiterung openssl?)';
-            return null;
-        }
-        return base64_encode($enc);
-    }
-
-    /** Schickt den Verifizierungscode per E-Mail an das Konto. @return array{ok:bool,text:string} */
-    public function codeAnfordern(): array
-    {
-        $fehler = '';
-        $enc = $this->verschluesselteMail($fehler);
-        if ($enc === null) {
-            return ['ok' => false, 'text' => $fehler];
-        }
-        $a = $this->verifyAufruf('user/sendEmailVerifyCode', ['encryptEmail' => $enc, 'verifyType' => 'EMAIL_VERIFY_DEVICE', 'supportChar' => 'N', 'isForce' => 'N']);
-        return $a['ok'] ? ['ok' => true, 'text' => 'Der Code wurde per E-Mail gesendet'] : ['ok' => false, 'text' => 'Code-Anforderung: ' . $a['text']];
+        return ['status' => 'fehler', 'text' => $schritt . ': ' . $a['text'], 'token' => null, 'ticket' => ''];
     }
 
     /**
-     * Code bestaetigen und danach anmelden.
+     * Code per E-Mail anfordern. Meldet sich dazu selbst an (wie die App): verlangt Ecovacs keine Bestaetigung mehr, kommt gleich der Token zurueck.
+     * Ticket und Vorgangsnummer fuer codePruefen() landen in $zustandDatei (Datenordner, 0600).
+     * @return array{ok:bool,text:string,token:?array}
+     */
+    public function codeAnfordern(string $zustandDatei): array
+    {
+        $r = $this->anmelden();
+        if ($r['status'] === 'ok') {
+            @unlink($zustandDatei);
+            return ['ok' => true, 'text' => 'Ecovacs verlangt keinen Code mehr, die Anmeldung hat geklappt', 'token' => $r['token']];
+        }
+        if ($r['status'] !== 'verifizierung') {
+            return ['ok' => false, 'text' => $r['text'], 'token' => null];
+        }
+        $fehler = '';
+        $enc = $this->verschluesseln($this->email, $fehler);
+        if ($enc === null) {
+            return ['ok' => false, 'text' => $fehler, 'token' => null];
+        }
+        if ($r['ticket'] !== '') {
+            $a = $this->aufruf('v1', 'user/sendEmailVerifyCode', ['encryptEmail' => $enc, 'verifyType' => 'EMAIL_LOGIN_RISK_CHECK', 'supportChar' => 'N', 'isForce' => 'N']);
+            $vid = $a['ok'] && is_array($a['data']) ? (string)($a['data']['verifyId'] ?? '') : '';
+            if (!$a['ok'] || $vid === '') {
+                return ['ok' => false, 'text' => 'Code-Anforderung: ' . ($a['ok'] ? 'Antwort ohne Vorgangsnummer' : $a['text']), 'token' => null];
+            }
+            if (!Util::jsonSave($zustandDatei, ['ticket' => $r['ticket'], 'verify_id' => $vid, 'zeit' => time(), 'kennzeichen' => $this->kennzeichen()])) {
+                return ['ok' => false, 'text' => 'Code-Anforderung: Datenordner nicht beschreibbar', 'token' => null];
+            }
+        } else {                                    // bisheriges Verfahren (Anmeldung antwortete mit 1013)
+            @unlink($zustandDatei);
+            $a = $this->aufruf('v1', 'user/sendEmailVerifyCode', ['encryptEmail' => $enc, 'verifyType' => 'EMAIL_VERIFY_DEVICE', 'supportChar' => 'N', 'isForce' => 'N']);
+            if (!$a['ok']) {
+                return ['ok' => false, 'text' => 'Code-Anforderung: ' . $a['text'], 'token' => null];
+            }
+        }
+        return ['ok' => true, 'text' => 'Der Code wurde per E-Mail gesendet', 'token' => null];
+    }
+
+    /**
+     * Code bestaetigen und danach anmelden (mit Ticket und Vorgangsnummer aus codeAnfordern()).
      * @return array{status:string,text:string,token:?array}  status wie bei anmelden(); "code" = Code ungueltig oder abgelaufen
      */
-    public function codePruefen(string $code): array
+    public function codePruefen(string $code, string $zustandDatei): array
     {
         $code = trim($code);
         if (!preg_match('/^[A-Za-z0-9]{3,12}$/', $code)) {
             return ['status' => 'code', 'text' => 'Der Code besteht aus Ziffern und Buchstaben (meist sechs Stellen)', 'token' => null];
         }
         $fehler = '';
-        $enc = $this->verschluesselteMail($fehler);
+        $enc = $this->verschluesseln($this->email, $fehler);
         if ($enc === null) {
             return ['status' => 'fehler', 'text' => $fehler, 'token' => null];
         }
-        $a = $this->verifyAufruf('user/verifyDevice', ['encryptAccount' => $enc, 'backUpEmail' => '', 'verifyCode' => $code, 'model' => 'Pixel 7', 'system' => 'Android 14']);
+        $z = Util::jsonLoad($zustandDatei);
+        $risiko = ($z['kennzeichen'] ?? '') === $this->kennzeichen() && (string)($z['ticket'] ?? '') !== '' && (string)($z['verify_id'] ?? '') !== '';
+        if ($risiko) {
+            $a = $this->aufruf('v2', 'user/loginByRiskVerify', ['riskTicket' => (string)$z['ticket'], 'encryptEmail' => $enc, 'verifyId' => (string)$z['verify_id'], 'verifyCode' => $code]);
+        } else {                                    // bisheriges Verfahren
+            $a = $this->aufruf('v1', 'user/verifyDevice', ['encryptAccount' => $enc, 'backUpEmail' => '', 'verifyCode' => $code, 'model' => 'Pixel 7', 'system' => 'Android 14']);
+        }
         if (!$a['ok']) {
             if ($a['code'] === '1012') {
                 return ['status' => 'code', 'text' => 'Der Code ist ungültig oder abgelaufen', 'token' => null];
             }
-            return ['status' => 'fehler', 'text' => 'Verifizierung: ' . $a['text'], 'token' => null];
+            return ['status' => 'fehler', 'text' => 'Bestätigung: ' . $a['text'] . ' (am besten einen neuen Code anfordern)', 'token' => null];
         }
-        $uid = (string)($a['data']['uid'] ?? '');
-        $at = (string)($a['data']['accessToken'] ?? '');
+        $uid = is_array($a['data']) ? (string)($a['data']['uid'] ?? '') : '';
+        $at = is_array($a['data']) ? (string)($a['data']['accessToken'] ?? '') : '';
         if ($uid === '' || $at === '') {
-            return ['status' => 'fehler', 'text' => 'Verifizierung: Antwort ohne Benutzerkennung', 'token' => null];
+            return ['status' => 'fehler', 'text' => 'Bestätigung: Antwort ohne Benutzerkennung', 'token' => null];
         }
-        return $this->weiter($uid, $at);
+        @unlink($zustandDatei);
+        $w = $this->weiter($uid, $at);
+        unset($w['ticket']);
+        return $w;
     }
 
     /**

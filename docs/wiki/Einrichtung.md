@@ -19,6 +19,8 @@ Ecovacs kennt eine neue Installation nicht und verlangt einmal einen Code. Im Re
 1. **Code per E-Mail anfordern.** Ecovacs schickt eine E-Mail an die Adresse des Kontos (manchmal im Spam-Ordner). Der Code gilt nur kurz.
 2. Code eintragen, **Code bestätigen.**
 
+Ein Code aus der Ecovacs-App passt nicht (er gilt nur für das Handy). Bis zur Bestätigung meldet sich der Dienst nicht von selbst erneut an: Zu viele Anmeldeversuche sperren die Anmeldung bei Ecovacs zeitweise („Limit erreicht“). Wurde zwischendurch ein neuer Code angefordert, gilt nur der neueste.
+
 Danach meldet sich der Dienst selbst an (wenige Sekunden). Die Kennung dieser Installation ist jetzt bei Ecovacs bekannt; der Code wird nicht mehr gebraucht, solange Sie das Plugin nicht komplett löschen oder das Konto wechseln.
 
 ## 4. Roboter einrichten (Reiter „Geräte“)
