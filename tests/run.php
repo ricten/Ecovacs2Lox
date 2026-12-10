@@ -202,6 +202,21 @@ check('JSON-Befehle stopp, pause, weiter, laden', [$jreq($pj, 'stopp', '1')[0], 
     [['clean', ['act' => 'stop']], ['clean', ['act' => 'pause']], ['clean', ['act' => 'resume']], ['charge', ['act' => 'go']]]);
 check('JSON-Befehle saugstufe (1 bis 4 = 1000, 0, 1, 2), wasserstufe, finden', [array_map(fn($v) => $jreq($pj, 'saugstufe', (string)$v)[0][1]['speed'], [1, 2, 3, 4]), $jreq($pj, 'wasserstufe', '3')[0], $jreq($pj, 'finden', '1')[0]],
     [[1000, 0, 1, 2], ['setWaterInfo', ['amount' => 3]], ['playSound', ['sid' => 0]]]);
+$pw = new EcoProtoJson(false, true);
+check('JSON WorkState: Ruhe, Reinigung, Rueckfahrt, Pause, unbekannter Zustand unveraendert', [
+    $pw->antwort('getWorkState', $j(['paused' => 0, 'robotState' => ['state' => 'idle', 'trigger' => 'schedule'], 'stationState' => ['state' => 'idle', 'trigger' => 'app']])),
+    $pw->antwort('getWorkState', $j(['paused' => 0, 'robotState' => ['state' => 'clean', 'trigger' => 'app']])),
+    $pw->antwort('getWorkState', $j(['paused' => 0, 'robotState' => ['state' => 'goCharging']])),
+    $pw->antwort('getWorkState', $j(['paused' => 1, 'robotState' => ['state' => 'clean']])),
+    $pw->antwort('getWorkState', $j(['paused' => 0, 'robotState' => ['state' => 'irgendwas']])),
+    $pw->antwort('getWorkState', $j([])),
+], [['modus' => 'idle'], ['modus' => 'clean'], ['modus' => 'returning', 'ladeart' => 'returning', 'laedt' => 0], ['modus' => 'pause'], ['modus' => 'irgendwas'], []]);
+check('JSON WorkState: Push onWorkState', $pw->push('onWorkState', json_encode($j(['paused' => 0, 'robotState' => ['state' => 'clean']]))), ['modus' => 'clean']);
+check('JSON WorkState: code 20003 (rcp not support) = null', $pw->antwort('getCleanInfo', ['body' => ['code' => 20003, 'msg' => 'rcp not support']]), null);
+check('JSON WorkState: abfragen mit getWorkState statt getCleanInfo, Name', [$pw->abfragen(false)[0][0], count($pw->abfragen(true)), $pw->workState(), $pj->workState()], ['getWorkState', 10, true, false]);
+check('JSON WorkState: start/stopp/pause/weiter unbekannt = null, laden/saugstufe/finden bleiben', [$pw->befehl('start', 'auto', []), $pw->befehl('stopp', '1', []), $pw->befehl('pause', '1', []), $pw->befehl('weiter', '1', []),
+    $pw->befehl('laden', '1', []) !== null, $pw->befehl('saugstufe', '2', []) !== null, $pw->befehl('finden', '1', []) !== null], [null, null, null, null, true, true, true]);
+check('Texte: Reinigung ohne bekannte Art', [EcoTexte::reinigtModus('clean'), EcoTexte::status(['modus' => 'clean'])], [true, 'Reinigt (Reinigung)']);
 check('JSON: abfragen V2 und ohne V2', [$pj->abfragen(false)[0][0], $pn->abfragen(false)[0][0], count($pj->abfragen(true))], ['getCleanInfo_V2', 'getCleanInfo', 10]);
 
 // ---------------------------------------------------------------- Unit: Befehle, Texte
@@ -571,6 +586,17 @@ if ($ext) {
     check('E: JSON ohne V2 erkannt (getCleanInfo_V2 scheitert, getCleanInfo klappt)', waitFor(fn() => $has('ecovacs/sauger/protokoll', 'json') && $has('ecovacs/sauger/akku', '99'), 30), true);
     check('E: Anfragen ohne _V2', [str_contains($clog(), 'CMD getCleanInfo_V2'), (bool)preg_match('/CMD getCleanInfo \{/', $clog())], [true, true]);
     check('E: Protokoll im Zwischenspeicher', Util::jsonLoad("$dE/data/protokoll.json")['testdid01'] ?? null, ['proto' => 'json', 'v2' => false]);
+    $stopWait($svc);
+
+    // ---------------------------------------------------------------- E2: Roboter ohne getCleanInfo (wie DEEBOT X12S): Zustand ueber getWorkState
+    $resetCloud(['modus' => 'json_ws']);
+    $reset();
+    $dE2 = $neuDir('E2');
+    $svc = $starte($dE2);
+    check('E2: JSON erkannt, wenn getCleanInfo_V2 und getCleanInfo mit 20003 abgelehnt werden und getWorkState klappt', waitFor(fn() => $has('ecovacs/sauger/protokoll', 'json') && $has('ecovacs/sauger/akku', '99'), 30), true);
+    check('E2: Erkennung: getBattery, getCleanInfo_V2, getCleanInfo, getWorkState', (bool)preg_match('/CMD getBattery .*CMD getCleanInfo_V2 .*CMD getCleanInfo \{.*CMD getWorkState/s', $clog()), true);
+    check('E2: Modus und Status aus getWorkState (idle, Station laedt)', waitFor(fn() => $has('ecovacs/sauger/modus', 'idle') && $has('ecovacs/sauger/reinigt', '0') && $has('ecovacs/sauger/status', 'Lädt'), 20), true);
+    check('E2: Protokoll mit Kennzeichen ws im Zwischenspeicher', Util::jsonLoad("$dE2/data/protokoll.json")['testdid01'] ?? null, ['proto' => 'json', 'v2' => false, 'ws' => true]);
     $stopWait($svc);
 
     // ---------------------------------------------------------------- F: nicht unterstuetzte Abfrage wird nicht mehr gestellt

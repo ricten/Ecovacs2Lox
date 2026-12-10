@@ -2,6 +2,12 @@
 
 Alle Änderungen an diesem Plugin. Schema: MAJOR.MINOR.PATCH.
 
+## [0.1.3] - 2026-12-10
+
+### Behoben
+- **DEEBOT X12S (und verwandte Modelle): „Das Protokoll des Roboters wurde nicht erkannt“.** Diese Roboter sprechen JSON, lehnen aber `getCleanInfo` und `getCleanInfo_V2` mit Code 20003 („rcp not support“) ab, sodass die Erkennung scheiterte. Die Erkennung probiert jetzt als letzte Möglichkeit `getWorkState` (Reihenfolge: `getCleanInfo_V2`, `getCleanInfo`, `getWorkState`). Antwortet der Roboter darauf, liest das Plugin den Reinigungszustand daraus (`robotState.state`, `paused`): `idle`, `goCharging` (Rückfahrt), Pause und `clean` (Reinigung, Art unbekannt: Status „Reinigt (Reinigung)“). Ein anderer Zustandsname erscheint unverändert im Wert `modus`. Das Protokoll wird mit dem Kennzeichen `ws` in `protokoll.json` gemerkt; auch die Push-Meldung `onWorkState` wird gelesen. Die Antwortformen stammen aus der Rückmeldung eines Testers (Firmware 1.77.2), **am Roboter nicht von mir geprüft**.
+- Für diese Roboter sind `start`, `stopp`, `pause` und `weiter` vorerst gesperrt („bei diesem Modell nicht möglich“): Die Befehlsnamen sind nicht bekannt, und das Plugin rät nicht. `laden`, `saugstufe`, `wasserstufe` und `finden` laufen wie bei den anderen JSON-Modellen (ungeprüft).
+
 ## [0.1.2] - 2026-12-07
 
 ### Behoben

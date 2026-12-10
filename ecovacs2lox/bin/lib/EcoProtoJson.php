@@ -7,6 +7,10 @@
  *
  * Befehle gehen als JSON {header, body:{data}} im Feld payload (payloadType j) an die Cloud; die Antwort steht im Feld resp
  * ({header, body:{code, msg, data}}). Die "V2"-Modelle haengen _V2 an manche Befehle (clean_V2, getCleanInfo_V2).
+ *
+ * Dritte Gruppe "WorkState" (seit 0.1.3, nach der Rueckmeldung eines Testers mit einem DEEBOT X12S, Firmware 1.77.2): Diese Roboter
+ * beantworten getCleanInfo und getCleanInfo_V2 mit code 20003 ("rcp not support"); der Reinigungszustand steht in getWorkState
+ * (robotState.state, paused). Die Antworten sind nur aus den Meldungen dieses Testers bekannt, nicht am Roboter geprueft.
  */
 final class EcoProtoJson implements EcoProtokoll
 {
@@ -17,10 +21,18 @@ final class EcoProtoJson implements EcoProtokoll
     private const SAUG_NACH = [1 => 1000, 2 => 0, 3 => 1, 4 => 2];
 
     private bool $v2;
+    private bool $workState;
 
-    public function __construct(bool $v2 = false)
+    public function __construct(bool $v2 = false, bool $workState = false)
     {
         $this->v2 = $v2;
+        $this->workState = $workState;
+    }
+
+    /** Zustand ueber getWorkState statt getCleanInfo (Roboter ohne getCleanInfo). */
+    public function workState(): bool
+    {
+        return $this->workState;
     }
 
     public function v2(): bool
@@ -49,9 +61,16 @@ final class EcoProtoJson implements EcoProtokoll
         return ['getCleanInfo_V2', []];
     }
 
+    /** Anfrage zur Erkennung der WorkState-Gruppe (letzter Versuch, wenn getCleanInfo(_V2) abgelehnt wird). */
+    public function workStatePruefAnfrage(): array
+    {
+        return ['getWorkState', []];
+    }
+
     public function abfragen(bool $voll): array
     {
-        $liste = [[$this->v2 ? 'getCleanInfo_V2' : 'getCleanInfo', []], ['getChargeState', []], ['getBattery', []]];
+        $zustand = $this->workState ? 'getWorkState' : ($this->v2 ? 'getCleanInfo_V2' : 'getCleanInfo');
+        $liste = [[$zustand, []], ['getChargeState', []], ['getBattery', []]];
         if ($voll) {
             $liste = array_merge($liste, [['getSpeed', []], ['getWaterInfo', []], ['getStats', []], ['getTotalStats', []],
                 ['getLifeSpan', ['liste' => ['brush', 'sideBrush', 'heap']]], ['getError', []], ['getSleep', []]]);
@@ -123,6 +142,18 @@ final class EcoProtoJson implements EcoProtokoll
                     $w['laedt'] = 0;
                 }
                 break;
+            case 'WorkState':
+                $rs = is_array($d['robotState'] ?? null) ? (string)($d['robotState']['state'] ?? '') : '';
+                if (!empty($d['paused']) && $rs !== 'goCharging') {
+                    $w['modus'] = 'pause';
+                } elseif ($rs !== '') {
+                    $w['modus'] = self::TYP_VON[$rs] ?? $rs;        // unbekannte Zustaende unveraendert (zeigt dem Tester, was der Roboter meldet)
+                }
+                if (($w['modus'] ?? '') === 'returning') {
+                    $w['ladeart'] = 'returning';
+                    $w['laedt'] = 0;
+                }
+                break;
             case 'ChargeState':
                 if (isset($d['isCharging'])) {
                     $w['laedt'] = (int)$d['isCharging'] === 1 ? 1 : 0;
@@ -181,6 +212,9 @@ final class EcoProtoJson implements EcoProtokoll
     public function befehl(string $name, string $wert, array $z): ?array
     {
         $wert = trim($wert);
+        if ($this->workState && in_array($name, ['start', 'stopp', 'pause', 'weiter'], true)) {
+            return null;                        // Befehlsnamen dieser Roboter sind unbekannt (kein Testgeraet): nichts raten
+        }
         switch ($name) {
             case 'start':
                 $typ = ['auto' => 'auto', 'kante' => 'edge', 'spot' => 'spot'][$wert] ?? 'auto';

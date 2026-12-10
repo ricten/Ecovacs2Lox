@@ -26,6 +26,7 @@ final class EcoTexte
     /** Reinigungsart (intern) => Text. */
     private const MODUS = [
         'auto' => 'Auto', 'edge' => 'Kante', 'spot' => 'Punkt', 'spot_area' => 'Räume', 'custom_area' => 'Bereich', 'single_room' => 'Raum',
+        'clean' => 'Reinigung',     // Art unbekannt (getWorkState nennt nur "clean")
     ];
 
     public static function istFehler(string $code): bool

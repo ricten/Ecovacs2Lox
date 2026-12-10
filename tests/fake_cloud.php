@@ -3,7 +3,7 @@
  * Fake-Ecovacs-Cloud fuer Tests: php tests/fake_cloud.php <port> <verzeichnis>
  * Ahmt Anmeldung (mit Pruefung der Signatur), Geraeteverifizierung (E-Mail-Code 123456), Geraeteliste und die Befehle der Roboter nach.
  * Steuerung ueber <verzeichnis>/cloud_ctl.json:
- *   modus        xml | json | json_v2   (welche Sprache der Roboter spricht)
+ *   modus        xml | json | json_v2 | json_ws   (welche Sprache der Roboter spricht; json_ws = wie DEEBOT X12S: getCleanInfo(_V2) mit code 20003, Zustand ueber getWorkState)
  *   email, passwort   erwartete Zugangsdaten
  *   verifiziert  false = Anmeldung (login2) antwortet mit HIGH_RISK und neuem Ticket, bis loginByRiskVerify mit dem richtigen Code lief
  *   altes_verfahren  true = wie vor Ende 2026: Anmeldung antwortet mit 1013, Bestaetigung ueber EMAIL_VERIFY_DEVICE und verifyDevice
@@ -308,8 +308,21 @@ while (true) {
                 case 'getBattery':
                     $ok2(['value' => $st['akku'], 'isLow' => 0]);
                     break;
+                case 'getWorkState':
+                    if ($cfg['modus'] !== 'json_ws') {
+                        $fail(500, 'unknown');
+                        break;
+                    }
+                    $ok2($st['act'] === 's'
+                        ? ['paused' => 0, 'robotState' => ['state' => 'clean', 'trigger' => 'app'], 'stationState' => ['state' => 'idle', 'trigger' => 'app']]
+                        : ['paused' => 0, 'robotState' => ['state' => 'idle', 'trigger' => 'schedule'], 'stationState' => ['state' => 'idle', 'trigger' => 'app']]);
+                    break;
                 case 'getCleanInfo':
                 case 'getCleanInfo_V2':
+                    if ($cfg['modus'] === 'json_ws') {
+                        antwort($c, 200, ['ret' => 'ok', 'resp' => ['header' => ['fwVer' => '1.0'], 'body' => ['code' => 20003, 'msg' => 'rcp not support']]]);
+                        break;
+                    }
                     if ($cmd === 'getCleanInfo_V2' && !$v2) {
                         $fail(500, 'unknown');
                         break;

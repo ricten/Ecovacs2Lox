@@ -15,7 +15,7 @@ Zuerst im Plugin den Reiter **Test** → *Selbstprüfung* und die **Logdatei** a
 | „Fehlercode …: …“ bei der Anmeldung | Ecovacs hat die Schnittstelle geändert oder meldet etwas Neues. Issue im Repository anlegen (Fehlercode nennen) |
 | Keine Roboter im Reiter Geräte | Erst anmelden. Roboter, die nur in einem anderen Land oder Konto registriert sind, erscheinen nicht |
 | Roboter „nicht erreichbar (ausgeschaltet oder ohne WLAN)“ | Kein Fehler (`online` = 0, `status/ok` bleibt 1). Roboter einschalten bzw. WLAN prüfen |
-| „Das Protokoll des Roboters wurde nicht erkannt“ | Weder XML noch JSON antwortet. Im Reiter Geräte das Protokoll fest einstellen oder Issue anlegen (Modell nennen); Modelle mit XMPP (`eco-legacy`) werden nicht unterstützt |
+| „Das Protokoll des Roboters wurde nicht erkannt“ | Weder XML noch JSON antwortet (bis 0.1.2 scheiterten auch DEEBOT X12S und verwandte Modelle, die `getCleanInfo` ablehnen). Im Reiter Geräte das Protokoll fest einstellen oder Issue anlegen (Modell nennen); Modelle mit XMPP (`eco-legacy`) werden nicht unterstützt |
 | „Der Roboter antwortet seit über 15 Minuten nicht“ | Die Cloud erreicht den Roboter nicht. Roboter neu starten, in der Ecovacs-App prüfen, ob er dort online ist |
 | Befehl wird mit „abgelehnt: Befehle sind gesperrt …“ quittiert | Im Reiter Geräte die Stufe freigeben |
 | Befehl „abgelehnt: Roboter antwortet nicht“ | Cloud-Timeout (Fehler 500); der Roboter ist erreichbar, kennt den Befehl aber nicht oder schläft |

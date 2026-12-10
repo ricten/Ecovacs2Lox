@@ -5,7 +5,7 @@
 ^ Autor | Rico Tengler |
 ^ Logo | {{:plugins:ecovacs2lox:ecovacs2lox.png?64|Ecovacs2Lox}} |
 ^ Status | BETA |
-^ Version | 0.1.2 |
+^ Version | 0.1.3 |
 ^ Min. LB Version | 4.0.0.0 |
 ^ Release Download | https://github.com/ricten/Ecovacs2Lox/releases/latest/download/ecovacs2lox.zip |
 ^ Pre-Release Download | - |
@@ -144,7 +144,7 @@ Ab Werk gesperrt, im Reiter //Geräte// freizugeben. Virtueller Ausgang: Adresse
 | „Limit erreicht, später erneut versuchen“ | Zu viele Anmeldeversuche (bis 0.1.1 alle 2 Minuten bei ausstehender Bestätigung). Einige Zeit warten, dann den Code anfordern |
 | „Konto oder Passwort sind falsch“ | Eingaben prüfen, speichern, „Anmeldung erneut versuchen“. Der Dienst wiederholt das nicht von selbst (Sperre vermeiden) |
 | Roboter „nicht erreichbar“ | Kein Fehler: ausgeschaltet oder ohne WLAN (''online'' = 0) |
-| „Das Protokoll des Roboters wurde nicht erkannt“ | Im Reiter Geräte das Protokoll fest einstellen oder ein Issue anlegen (Modell nennen) |
+| „Das Protokoll des Roboters wurde nicht erkannt“ | Ab 0.1.3 aktualisieren (X12S u. ä.); sonst im Reiter Geräte das Protokoll fest einstellen oder ein Issue anlegen (Modell nennen) |
 | Keine Werte in Loxone, aber in MQTT | Gateway V2: Abo ''ecovacs/#'' von Hand eintragen |
 | Befehl „abgelehnt: Befehle sind gesperrt“ | Im Reiter Geräte die Stufe freigeben |
 | Einzelne Werte fehlen | Das Modell liefert sie nicht; das Plugin merkt sich nicht unterstützte Abfragen und fragt sie nicht mehr |
@@ -154,6 +154,7 @@ Weitere Hinweise: [[https://github.com/ricten/Ecovacs2Lox/blob/main/docs/wiki/Fe
 ===== 8. Changelog =====
 
 ^ Version ^ Änderung ^
+| 0.1.3 | Fehler behoben: DEEBOT X12S und verwandte Modelle (lehnen ''getCleanInfo'' ab) wurden nicht erkannt; der Reinigungszustand wird dort aus ''getWorkState'' gelesen (nach Angaben eines Testers gebaut, ungeprüft). ''start'', ''stopp'', ''pause'', ''weiter'' sind für diese Modelle vorerst gesperrt. |
 | 0.1.2 | Anmeldung wie die aktuelle Ecovacs-App (''login2'', Bestätigung per E-Mail-Code mit dem neuen Verfahren), nachdem Ecovacs Ende November 2026 die bisherige Code-Anforderung abgeschaltet hat (Fehler 0003); bei ausstehender Bestätigung keine automatischen Anmeldeversuche mehr („Limit erreicht“); Wiederholung bei Verbindungsabbruch zum Anmeldeserver |
 | 0.1.1 | Fehler behoben: Speichern im Reiter „Geräte“ mit leerem Feld „Name im Topic“ setzte den Namen fest auf ''roboter'' und verschob damit die Topics. Ein leeres Feld bleibt leer, es gilt der Name aus der Ecovacs-App (wer ''roboter'' schon gespeichert hat: Feld leeren und speichern) |
 | 0.1.0 | Erste Version (Beta): Anmeldung bei der Ecovacs-Cloud mit E-Mail-Verifizierung, alle Roboter des Kontos, ältere Modelle (XML) am Deebot 605 geprüft (auch die Steuerbefehle), neuere Modelle (JSON) ungeprüft, Push und Abfrage, Befehle (ab Werk gesperrt, mit Quittung), Healthcheck, Autoupdate, Weboberfläche im LoxBerry Design System |

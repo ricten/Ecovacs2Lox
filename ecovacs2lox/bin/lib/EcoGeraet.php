@@ -118,7 +118,7 @@ final class EcoGeraet
             $this->proto = new EcoProtoXml();
             $this->phase = 'bereit';
         } elseif (($e['proto'] ?? '') === 'json') {
-            $this->proto = new EcoProtoJson(!empty($e['v2']));
+            $this->proto = new EcoProtoJson(!empty($e['v2']), !empty($e['ws']));
             $this->phase = 'bereit';
         }
     }
@@ -287,10 +287,11 @@ final class EcoGeraet
             $this->proto = null;
         } elseif ($this->phase === 'v2') {
             $v2 = $e['cmd'] === 'getCleanInfo_V2';
-            $this->proto = new EcoProtoJson($v2);
+            $ws = $e['cmd'] === 'getWorkState';
+            $this->proto = new EcoProtoJson($v2, $ws);
             $this->phase = 'bereit';
-            $this->erkanntNeu = ['proto' => 'json', 'v2' => $v2];
-            $this->log->info("{$this->name}: Protokoll erkannt: JSON" . ($v2 ? ' (V2)' : ''));
+            $this->erkanntNeu = ['proto' => 'json', 'v2' => $v2] + ($ws ? ['ws' => true] : []);
+            $this->log->info("{$this->name}: Protokoll erkannt: JSON" . ($v2 ? ' (V2)' : '') . ($ws ? ' (Zustand über getWorkState)' : ''));
         }
     }
 
@@ -315,6 +316,9 @@ final class EcoGeraet
             if ($e['cmd'] === 'getCleanInfo_V2') {          // kein V2: Basisbefehle versuchen
                 $this->einreihen('getCleanInfo', [], 'erkennen', null, true);
                 $this->queue[0]['proto'] = new EcoProtoJson(false);
+            } elseif ($e['cmd'] === 'getCleanInfo') {       // auch das abgelehnt ("rcp not support", z. B. DEEBOT X12S): Zustand ueber getWorkState
+                $this->einreihen('getWorkState', [], 'erkennen', null, true);
+                $this->queue[0]['proto'] = new EcoProtoJson(false, true);
             } else {
                 $this->phase = 'start';
                 $this->phaseNaechster = $now + 120;

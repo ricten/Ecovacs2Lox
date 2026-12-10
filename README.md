@@ -4,7 +4,7 @@ LoxBerry-Plugin für **Ecovacs-Deebot-Saugroboter**. Es meldet sich wie die Ecov
 
 Ersetzt den ioBroker-Adapter `ecovacs-deebot`. Spezifikation und Protokollbefunde: [SPEZIFIKATION.md](SPEZIFIKATION.md).
 
-**Version 0.1.2 (Beta).** Läuft mit PHP 7.4, 8.2, 8.3 und 8.4 (LoxBerry 4.0 oder neuer).
+**Version 0.1.3 (Beta).** Läuft mit PHP 7.4, 8.2, 8.3 und 8.4 (LoxBerry 4.0 oder neuer).
 
 ```
 Roboter  <->  Ecovacs-Cloud  <->  Ecovacs2Lox (LoxBerry)  ->  MQTT-Broker  ->  MQTT-Gateway  ->  Miniserver
@@ -15,11 +15,11 @@ Roboter  <->  Ecovacs-Cloud  <->  Ecovacs2Lox (LoxBerry)  ->  MQTT-Broker  ->  M
 | Teil | Stand |
 |---|---|
 | Anmeldung, E-Mail-Verifizierung, Geräteliste, Token-Erneuerung | an einem echten Konto geprüft (Verfahren bis 0.1.1) |
-| Anmeldung wie die aktuelle App (`login2`, Bestätigung per E-Mail-Code), ab 0.1.2 | nur gegen die Fake-Cloud geprüft, am echten Konto noch nicht |
+| Anmeldung wie die aktuelle App (`login2`, Bestätigung per E-Mail-Code), ab 0.1.2 | **am echten Konto geprüft** (Rückmeldung eines Testers mit DEEBOT X12S, Region DE: Anmeldung, Token, Geräteliste klappen; die Bestätigung per Mailcode wurde dort nicht verlangt, dieser Weg ist weiter nur gegen die Fake-Cloud geprüft) |
 | **Ältere Modelle** (Protokoll XML: Deebot 500/600/700/900 u. a.) | **am Deebot 605 geprüft**: Abfragen, Antworten, Push-Meldungen, alle Werte |
 | Steuerbefehle für ältere Modelle | **am Deebot 605 geprüft** (2026-11-13): `finden`, `start`, `pause`, `weiter`, `stopp`, `laden`, `saugstufe`; `wasserstufe` nicht (der 605 hatte keinen Wassertank eingesetzt). Der 605 fährt nach `pause` nach wenigen Sekunden von selbst zur Station, `weiter` muss deshalb sofort danach kommen |
-| **Neuere Modelle** (Protokoll JSON: OZMO 920/950, T-, N-, X-Reihen) | nach der Protokollbeschreibung gebaut, **ungeprüft** (kein Testgerät). Rückmeldungen sind willkommen |
-| Tests | 275 automatische Prüfungen gegen eine Fake-Cloud, unter PHP 7.4, 8.2, 8.3 und 8.4 |
+| **Neuere Modelle** (Protokoll JSON: OZMO 920/950, T-, N-, X-Reihen) | nach der Protokollbeschreibung gebaut, **ungeprüft** (kein Testgerät). Rückmeldungen sind willkommen. **DEEBOT X12S:** Akku und Verbindung kommen laut Tester an; ab 0.1.3 wird der Reinigungszustand über `getWorkState` gelesen (aus den Antworten des Testers gebaut, noch nicht zurückgemeldet); `start`/`stopp`/`pause`/`weiter` sind dort gesperrt |
+| Tests | 285 automatische Prüfungen gegen eine Fake-Cloud, unter PHP 7.4, 8.2, 8.3 und 8.4 |
 
 Es gibt **keine lokale Schnittstelle** der Roboter: Plugin und Roboter reden nur über die Ecovacs-Cloud. Ohne Internet geht nichts. Es ist eine **inoffizielle** Schnittstelle (die der Ecovacs-App); Ecovacs kann sie ändern oder sperren. Das Plugin ist nicht von Ecovacs.
 
